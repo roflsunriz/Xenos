@@ -1,8 +1,45 @@
 #include "MainDlg.h"
 
+#include <tlhelp32.h>
+
+#include <algorithm>
 #include <thread>
 #include <future>
 #include <shellapi.h>
+
+namespace
+{
+    /// <summary>
+    /// Cheap PID-only snapshot used by the process watcher. Does not open
+    /// individual processes, so it stays lightweight.
+    /// </summary>
+    std::vector<DWORD> SnapshotPids()
+    {
+        std::vector<DWORD> pids;
+
+        HANDLE snapshot = CreateToolhelp32Snapshot( TH32CS_SNAPPROCESS, 0 );
+        if (snapshot == INVALID_HANDLE_VALUE)
+            return pids;
+
+        PROCESSENTRY32W entry = { 0 };
+        entry.dwSize = sizeof( entry );
+
+        if (Process32FirstW( snapshot, &entry ))
+        {
+            do
+            {
+                if (entry.th32ProcessID > 4 && entry.th32ProcessID != GetCurrentProcessId())
+                    pids.push_back( entry.th32ProcessID );
+            }
+            while (Process32NextW( snapshot, &entry ));
+        }
+
+        CloseHandle( snapshot );
+        std::sort( pids.begin(), pids.end() );
+
+        return pids;
+    }
+}
 
 MainDlg::MainDlg( MainDlg::StartAction action, const std::wstring& defConfig /*= L""*/ )
     : Dialog( IDD_MAIN )
@@ -12,6 +49,7 @@ MainDlg::MainDlg( MainDlg::StartAction action, const std::wstring& defConfig /*=
 {
     _messages[WM_INITDIALOG]        = static_cast<Dialog::fnDlgProc>(&MainDlg::OnInit);
     _messages[WM_COMMAND]           = static_cast<Dialog::fnDlgProc>(&MainDlg::OnCommand);
+    _messages[WM_NOTIFY]            = static_cast<Dialog::fnDlgProc>(&MainDlg::OnNotify);
     _messages[WM_CLOSE]             = static_cast<Dialog::fnDlgProc>(&MainDlg::OnClose);
     _messages[WM_DROPFILES]         = static_cast<Dialog::fnDlgProc>(&MainDlg::OnDragDrop);
 
@@ -31,9 +69,11 @@ MainDlg::MainDlg( MainDlg::StartAction action, const std::wstring& defConfig /*=
     _events[CBN_SELCHANGE]          = static_cast<Dialog::fnDlgProc>(&MainDlg::OnSelChange);
     _events[CBN_EDITCHANGE]         = static_cast<Dialog::fnDlgProc>(&MainDlg::OnFilterChange);
     _events[CBN_SETFOCUS]           = static_cast<Dialog::fnDlgProc>(&MainDlg::OnFilterFocus);
+    _events[CBN_CLOSEUP]            = static_cast<Dialog::fnDlgProc>(&MainDlg::OnDropdownClose);
     _events[ID_VIEW_REFRESH]        = static_cast<Dialog::fnDlgProc>(&MainDlg::OnRefreshProcessList);
     _events[ID_VIEW_CLEARCACHE]     = static_cast<Dialog::fnDlgProc>(&MainDlg::OnClearEngineCache);
     _messages[WM_APP_REFRESH_PROCESSES] = static_cast<Dialog::fnDlgProc>(&MainDlg::OnDeferredInit);
+    _messages[WM_APP_PROCESSES_CHANGED] = static_cast<Dialog::fnDlgProc>(&MainDlg::OnProcessesChanged);
     _events[ID_PROFILES_OPEN]       = static_cast<Dialog::fnDlgProc>(&MainDlg::OnLoadProfile);
     _events[ID_PROFILES_SAVE]       = static_cast<Dialog::fnDlgProc>(&MainDlg::OnSaveProfile);
     _events[ID_TOOLS_PROTECT]       = static_cast<Dialog::fnDlgProc>(&MainDlg::OnProtectSelf);
@@ -47,6 +87,7 @@ MainDlg::MainDlg( MainDlg::StartAction action, const std::wstring& defConfig /*=
 
 MainDlg::~MainDlg()
 {
+    StopProcessWatcher();
 }
 
 INT_PTR MainDlg::OnInit( HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam )
@@ -88,7 +129,7 @@ INT_PTR MainDlg::OnInit( HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam )
     _modules.AddColumn( L"Name", 150, 0 );
     _modules.AddColumn( L"Architecture", 100, 1 );
 
-    ListView_SetExtendedListViewStyle( _modules.hwnd(), LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER );
+    ListView_SetExtendedListViewStyle( _modules.hwnd(), LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_CHECKBOXES );
 
     // Set dialog title
     SetWindowTextW( _hwnd, blackbone::Utils::RandomANString().c_str() );
@@ -124,6 +165,14 @@ INT_PTR MainDlg::OnInit( HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam )
     LoadConfig( _defConfig );
 
     PostMessageW( _hwnd, WM_APP_REFRESH_PROCESSES, 0, 0 );
+
+    // Watch for process start/exit so the picker updates without manual refresh
+    _watcherStop = CreateEventW( nullptr, TRUE, FALSE, nullptr );
+    if (_watcherStop)
+    {
+        _watcherHwnd = _hwnd;
+        _watcher = std::thread( &MainDlg::WatchProcesses, this );
+    }
 
     return TRUE;
 }
@@ -284,8 +333,82 @@ INT_PTR MainDlg::OnClearEngineCache( HWND hDlg, UINT message, WPARAM wParam, LPA
     return TRUE;
 }
 
+INT_PTR MainDlg::OnProcessesChanged( HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam )
+{
+    // Launch modes keep the explicitly selected executable; nothing to update
+    if (_newProc.checked() || _autoProc.checked())
+        return TRUE;
+
+    // Rebuilding while the dropdown is open would close it. Defer until the
+    // user closes the list, then refresh once.
+    if (ComboBox_GetDroppedState( _procList.hwnd() ))
+    {
+        _pendingRefresh = true;
+        return TRUE;
+    }
+
+    FillProcessList();
+    return TRUE;
+}
+
+INT_PTR MainDlg::OnDropdownClose( HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam )
+{
+    if (LOWORD( wParam ) == IDC_COMBO_PROC && _pendingRefresh.exchange( false ))
+        FillProcessList();
+
+    return TRUE;
+}
+
+void MainDlg::WatchProcesses()
+{
+    std::vector<DWORD> previous = SnapshotPids();
+    bool first = true;
+
+    for (;;)
+    {
+        if (WaitForSingleObject( _watcherStop, 1000 ) == WAIT_OBJECT_0)
+            break;
+
+        std::vector<DWORD> current = SnapshotPids();
+        if (first)
+        {
+            previous = std::move( current );
+            first = false;
+            continue;
+        }
+
+        if (current == previous)
+            continue;
+
+        previous = std::move( current );
+
+        HWND hwnd = _watcherHwnd.load();
+        if (hwnd && IsWindow( hwnd ))
+            PostMessageW( hwnd, WM_APP_PROCESSES_CHANGED, 0, 0 );
+    }
+}
+
+void MainDlg::StopProcessWatcher()
+{
+    _watcherHwnd = nullptr;
+
+    if (_watcherStop)
+        SetEvent( _watcherStop );
+
+    if (_watcher.joinable())
+        _watcher.join();
+
+    if (_watcherStop)
+    {
+        CloseHandle( _watcherStop );
+        _watcherStop = NULL;
+    }
+}
+
 INT_PTR MainDlg::OnClose( HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam )
 {
+    StopProcessWatcher();
+
     if(_procList.selection() != -1 && !_images.empty())
         SaveConfig();
 
@@ -409,20 +532,22 @@ INT_PTR MainDlg::OnRemoveImage( HWND hDlg, UINT message, WPARAM wParam, LPARAM l
         _modules.RemoveItem( idx );
         _images.erase( _images.begin() + idx );
         _exports.erase( _exports.begin() + idx );
+
+        if (idx < static_cast<int>( _imageEnabled.size() ))
+            _imageEnabled.erase( _imageEnabled.begin() + idx );
     }
 
-    // Disable inject if no images
-    if (_images.empty())
-        _inject.disable();
-
+    UpdateInterface();
     return TRUE;
 }
 
 INT_PTR MainDlg::OnClearImages( HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam )
 {
     _profileMgr.config().images.clear();
+    _profileMgr.config().disabledImages.clear();
     _images.clear();
     _exports.clear();
+    _imageEnabled.clear();
     _modules.reset();
     _inject.disable();
 
@@ -509,9 +634,11 @@ INT_PTR MainDlg::OnLoadProfile( HWND hDlg, UINT message, WPARAM wParam, LPARAM l
     {
         // Reset loaded images
         _profileMgr.config().images.clear();
+        _profileMgr.config().disabledImages.clear();
         _images.clear();
         _modules.reset();
         _exports.clear();
+        _imageEnabled.clear();
 
         LoadConfig( path );
         _status.SetText( 0, blackbone::Utils::StripPath( path ) );
@@ -669,4 +796,27 @@ INT_PTR MainDlg::OnEjectModules( HWND hDlg, UINT message, WPARAM wParam, LPARAM 
 
     ModulesDlg dlg( _core.process() );
     return dlg.RunModal( hDlg );
+}
+
+INT_PTR MainDlg::OnNotify( HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam )
+{
+    auto* header = reinterpret_cast<NMHDR*>( lParam );
+
+    // Keep the per-image checkbox state in sync with what the list displays
+    if (header && header->idFrom == IDC_MODS && header->code == LVN_ITEMCHANGED)
+    {
+        auto* item = reinterpret_cast<NMLISTVIEW*>( lParam );
+
+        if ((item->uChanged & LVIF_STATE) &&
+            ((item->uOldState & LVIS_STATEIMAGEMASK) != (item->uNewState & LVIS_STATEIMAGEMASK)))
+        {
+            const int index = item->iItem;
+            if (index >= 0 && index < static_cast<int>( _imageEnabled.size() ))
+                _imageEnabled[index] = _modules.checked( index );
+
+            UpdateInterface();
+        }
+    }
+
+    return FALSE;
 }

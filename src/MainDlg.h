@@ -19,7 +19,11 @@
 
 #include "Log.h"
 
+#include <atomic>
+#include <thread>
+
 #define WM_APP_REFRESH_PROCESSES (WM_APP + 1)
+#define WM_APP_PROCESSES_CHANGED (WM_APP + 2)
 
 class MainDlg : public Dialog
 {
@@ -131,14 +135,21 @@ private:
     /// Load selected image and do some validation
     /// </summary>
     /// <param name="path">Full qualified image path</param>
+    /// <param name="enabled">Whether the image starts checked for injection</param>
     /// <returns>Error code </returns>
-    DWORD LoadImageFile( const std::wstring& path );
+    DWORD LoadImageFile( const std::wstring& path, bool enabled = true );
 
     /// <summary>
     /// Add module to module list
     /// </summary>
     /// <param name="path">Loaded image</param>
-    void AddToModuleList( std::shared_ptr<blackbone::pe::PEImage>& img );
+    /// <param name="enabled">Whether the image starts checked for injection</param>
+    void AddToModuleList( std::shared_ptr<blackbone::pe::PEImage>& img, bool enabled = true );
+
+    /// <summary>
+    /// True if at least one registered image is checked for injection
+    /// </summary>
+    bool HasEnabledImages() const;
 
     /// <summary>
     /// Invoke Open/Save file dialog
@@ -162,6 +173,7 @@ private:
     //
     MSG_HANDLER( OnInit );
     MSG_HANDLER( OnCommand );
+    MSG_HANDLER( OnNotify );
     MSG_HANDLER( OnDeferredInit );
     MSG_HANDLER( OnClose );
     MSG_HANDLER( OnLoadImage );
@@ -186,6 +198,12 @@ private:
     MSG_HANDLER( OnRefreshProcessList );
     MSG_HANDLER( OnClearEngineCache );
 
+    // Live process-list watcher
+    MSG_HANDLER( OnProcessesChanged );
+    MSG_HANDLER( OnDropdownClose );
+    void WatchProcesses();
+    void StopProcessWatcher();
+
     MSG_HANDLER( OnLoadProfile );
     MSG_HANDLER( OnSaveProfile );
 
@@ -202,6 +220,7 @@ private:
     std::wstring    _processPath;   // Target process path
     vecPEImages     _images;        // Loaded module exports
     vecImageExports _exports;       // Exports list
+    std::vector<bool> _imageEnabled; // Per-image injection checkbox state
     std::mutex      _lock;          // Injection lock
 
     std::vector<proc::Entry> _visible;  // Processes currently in the combo
@@ -210,6 +229,12 @@ private:
     std::wstring    _restoreName;       // Target to restore (profile/last target)
     bool            _rebuilding = false;
     bool            _suppressFilter = false;
+
+    // Background watcher that triggers refreshes when processes start/exit
+    std::thread       _watcher;
+    HANDLE            _watcherStop = NULL;
+    std::atomic<HWND> _watcherHwnd{ nullptr };
+    std::atomic<bool> _pendingRefresh{ false };
 
     //
     // Interface controls

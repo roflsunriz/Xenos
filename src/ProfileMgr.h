@@ -10,6 +10,7 @@ public:
     struct ConfigData
     {
         vecPaths images;                // Dll paths
+        vecPaths disabledImages;        // Registered images unchecked for injection
         std::wstring procName;          // Target process name or full-qualified path
         std::wstring procCmdLine;       // Process command line
         std::wstring initRoutine;       // Dll initialization function

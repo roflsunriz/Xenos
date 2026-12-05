@@ -65,6 +65,16 @@ match quality:
 - `Enter` selects the first match, `Esc` clears the filter, `F5` refreshes,
   `View > Clear engine cache` re-runs fingerprinting.
 
+### Selective images ###
+
+The **Images** list has a checkbox per DLL. Keep a library of DLLs registered
+and uncheck the ones that should not be injected for the current target — only
+checked images are passed to the injector. The checkbox state is saved with the
+current profile (and with `.xpr`/`.xpr64` profiles), so a set of optional
+payloads only has to be registered once. **Clear** removes the images
+themselves; to keep them registered but skip them, uncheck them instead. The
+**Inject** button is disabled when no image is checked.
+
 ### Engine fingerprints ###
 
 Built-in detection uses loaded modules, sidecar files/directories next to the

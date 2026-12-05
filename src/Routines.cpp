@@ -1,6 +1,8 @@
 #include "MainDlg.h"
 #include "DriverExtract.h"
 
+#include <algorithm>
+
 /// <summary>
 /// Load configuration from file
 /// </summary>
@@ -12,7 +14,13 @@ DWORD MainDlg::LoadConfig( const std::wstring& path /*= L""*/ )
     {
         // Image
         for (auto& path : cfg.images)
-            LoadImageFile( path );
+        {
+            const bool enabled = std::none_of(
+                cfg.disabledImages.begin(), cfg.disabledImages.end(),
+                [&path]( const std::wstring& disabled ) { return _wcsicmp( disabled.c_str(), path.c_str() ) == 0; } );
+
+            LoadImageFile( path, enabled );
+        }
 
         // Process
         if (!cfg.procName.empty())
@@ -111,8 +119,14 @@ DWORD MainDlg::SaveConfig( const std::wstring& path /*= L""*/ )
     // full path because they have to start the process themselves.
     cfg.procName = _newProc.checked() || _autoProc.checked() ? _processPath : blackbone::Utils::StripPath( _processPath );
     cfg.images.clear();
-    for (auto& img : _images)
-        cfg.images.emplace_back( img->path() );
+    cfg.disabledImages.clear();
+    for (size_t i = 0; i < _images.size(); i++)
+    {
+        cfg.images.emplace_back( _images[i]->path() );
+
+        if (i >= _imageEnabled.size() || !_imageEnabled[i])
+            cfg.disabledImages.emplace_back( _images[i]->path() );
+    }
 
     cfg.processMode = _newProc.checked() ? NewProcess : (_autoProc.checked() ? ManualLaunch : Existing);
 
@@ -265,12 +279,23 @@ void MainDlg::Inject()
 
     // Fill in context
     context.cfg = cfg;
-    context.images = _images;
     context.pid = _procList.selection() >= 0 ? _procList.itemData( _procList.selection() ) : cfg.pid;
     context.procPath = _processPath;
     context.skippedCount = 0;
     context.procList.clear();
     context.procDiff.clear();
+
+    // Only inject images that are still checked in the list
+    context.images.clear();
+    context.cfg.images.clear();
+    for (size_t i = 0; i < _images.size(); i++)
+    {
+        if (i < _imageEnabled.size() && !_imageEnabled[i])
+            continue;
+
+        context.images.emplace_back( _images[i] );
+        context.cfg.images.emplace_back( _images[i]->path() );
+    }
 
     _status.SetText( 2, L"Injecting..." );
 
@@ -356,9 +381,9 @@ DWORD MainDlg::UpdateInterface( )
         _autoProc.enable();
     }
 
-    // Disable inject button if no images available or no process selected
+    // Disable inject button if no images are checked or no process selected
     const bool hasTarget = attachMode ? SelectedPid() != 0 : !_processPath.empty();
-    if (_images.empty() || _procList.selection() == -1 || !hasTarget)
+    if (!HasEnabledImages() || _procList.selection() == -1 || !hasTarget)
         _inject.disable();
     else
         _inject.enable();
@@ -437,7 +462,7 @@ bool MainDlg::OpenSaveDialog(
 /// </summary>
 /// <param name="path">Full qualified image path</param>
 /// <returns>Error code </returns>
-DWORD MainDlg::LoadImageFile( const std::wstring& path )
+DWORD MainDlg::LoadImageFile( const std::wstring& path, bool enabled /*= true*/ )
 {
     std::shared_ptr<blackbone::pe::PEImage> img( new blackbone::pe::PEImage );
     blackbone::pe::vecExports exports;
@@ -478,11 +503,11 @@ DWORD MainDlg::LoadImageFile( const std::wstring& path )
 
     
     // Add to internal lists
-    AddToModuleList( img );
+    AddToModuleList( img, enabled );
     _exports.emplace_back( exports );
 
-    if (_procList.selection() != -1)
-        _inject.enable();
+    if (_hwnd)
+        UpdateInterface();
 
     img->Release( true );
     return ERROR_SUCCESS;
@@ -492,8 +517,8 @@ DWORD MainDlg::LoadImageFile( const std::wstring& path )
 /// Add module to module list
 /// </summary>
 /// <param name="path">Loaded image</param>
-/// <param name="exports">Module exports</param>
-void MainDlg::AddToModuleList( std::shared_ptr<blackbone::pe::PEImage>& img )
+/// <param name="enabled">Whether the image starts checked for injection</param>
+void MainDlg::AddToModuleList( std::shared_ptr<blackbone::pe::PEImage>& img, bool enabled /*= true*/ )
 {
     wchar_t* platfom = nullptr;
 
@@ -506,5 +531,23 @@ void MainDlg::AddToModuleList( std::shared_ptr<blackbone::pe::PEImage>& img )
         platfom = L"Unknown";
 
     _images.emplace_back( img );
-    _modules.AddItem( blackbone::Utils::StripPath( img->path() ), 0, { platfom } );
+    _imageEnabled.emplace_back( enabled );
+
+    const int index = _modules.AddItem( blackbone::Utils::StripPath( img->path() ), 0, { platfom } );
+    if (index >= 0)
+        _modules.checked( index, enabled );
+}
+
+/// <summary>
+/// True if at least one registered image is checked for injection
+/// </summary>
+bool MainDlg::HasEnabledImages() const
+{
+    for (size_t i = 0; i < _images.size(); i++)
+    {
+        if (i >= _imageEnabled.size() || _imageEnabled[i])
+            return true;
+    }
+
+    return false;
 }

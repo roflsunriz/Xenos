@@ -15,6 +15,10 @@ bool ProfileMgr::Save( const std::wstring& path /*= L""*/)
         for (auto& imgpath : _config.images)
             xml.append( L"XenosConfig.imagePath" ).value( imgpath );
 
+        // Images that stay registered but are excluded from the next injection
+        for (auto& imgpath : _config.disabledImages)
+            xml.append( L"XenosConfig.disabledImagePath" ).value( imgpath );
+
         xml.set( L"XenosConfig.manualMapFlags", _config.mmapFlags );
         xml.set( L"XenosConfig.procName",       _config.procName.c_str() );
         xml.set( L"XenosConfig.hijack",         _config.hijack );
@@ -59,6 +63,14 @@ bool ProfileMgr::Load( const std::wstring& path /*= L""*/ )
             auto nodes = xml.all_nodes_named( L"XenosConfig.imagePath" );
             for (auto&& node : nodes)
                 _config.images.emplace_back( node.value() );
+        }
+
+        // Older profiles have no disabled images, so every image stays enabled
+        if (xml.has( L"XenosConfig.disabledImagePath" ))
+        {
+            auto nodes = xml.all_nodes_named( L"XenosConfig.disabledImagePath" );
+            for (auto&& node : nodes)
+                _config.disabledImages.emplace_back( node.value() );
         }
 
         xml.get_if_present( L"XenosConfig.manualMapFlags",  _config.mmapFlags );

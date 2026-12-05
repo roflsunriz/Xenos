@@ -54,6 +54,9 @@ public:
 
     virtual inline void RemoveItem( int idx ) { ListView_DeleteItem( _hwnd, idx ); }
 
+    virtual inline bool checked( int idx ) const { return ListView_GetCheckState( _hwnd, idx ) != FALSE; }
+    virtual inline void checked( int idx, bool state ) { ListView_SetCheckState( _hwnd, idx, state ? TRUE : FALSE ); }
+
     virtual inline int selection() const { return ListView_GetNextItem( _hwnd, -1, LVNI_SELECTED ); }
 
     virtual inline void reset() { ListView_DeleteAllItems( _hwnd ); }
