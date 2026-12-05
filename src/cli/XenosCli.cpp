@@ -1713,6 +1713,26 @@ int wmain( int argc, wchar_t** argv )
         return 0;
     }
 
+    if (command == L"eac")
+    {
+        std::wstring dll = options.dlls.empty() ? L"C:\\Users\\UserName\\Documents\\unknown\\b4b.dll" : options.dlls.front();
+        std::wstring cmd = L"powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\opencode\\eac_inject.ps1\" -Dll \"" + dll + L"\"";
+        if (!options.targetPid.empty())
+            cmd += L" -ProcessId " + options.targetPid;
+
+        STARTUPINFOW si = { sizeof( si ) };
+        PROCESS_INFORMATION pi = { 0 };
+        if (!CreateProcessW( nullptr, &cmd[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi ))
+            return 3;
+
+        WaitForSingleObject( pi.hProcess, INFINITE );
+        DWORD ec = 1;
+        GetExitCodeProcess( pi.hProcess, &ec );
+        CloseHandle( pi.hThread );
+        CloseHandle( pi.hProcess );
+        return static_cast<int>( ec );
+    }
+
     if (command == L"list")
         return CommandList( options );
     if (command == L"pick" || command == L"select")

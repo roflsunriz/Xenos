@@ -197,8 +197,19 @@ NTSTATUS InjectionCore::GetTargetProcess( InjectContext& context, PROCESS_INFORM
     // Attach to existing process
     if ((context.cfg.injectMode < Kernel_Thread || context.cfg.injectMode == Kernel_MMap) && context.cfg.processMode != NewProcess)
     {
+        // Manual map runs through the process handle for alloc/thread; under EAC
+        // OpenProcess is filtered, so use a kernel-minted full-access handle.
+        if (context.cfg.injectMode == Kernel_MMap)
+        {
+            HANDLE h = blackbone::Driver().GetTargetHandle( context.pid );
+            HANDLE dup = NULL;
+            if (h)
+                DuplicateHandle( GetCurrentProcess(), h, GetCurrentProcess(), &dup, 0, FALSE, DUPLICATE_SAME_ACCESS );
+
+            status = dup ? _process.Attach( dup ) : STATUS_INVALID_HANDLE;
+        }
         // Escalate handle access rights through driver
-        if (context.cfg.krnHandle)
+        else if (context.cfg.krnHandle)
         {
             xlog::Normal( "Escalating process handle access" );
 
@@ -605,10 +616,30 @@ NTSTATUS InjectionCore::InjectSingle( InjectContext& context, blackbone::pe::PEI
                     if (img.isExe())
                         flags |= blackbone::RebaseProcess;
 
+                    if (context.cfg.injectMode == Kernel_MMap)
+                    {
+                        HANDLE d=CreateFileW(L"C:\\opencode\\mm.txt",FILE_APPEND_DATA,FILE_SHARE_READ|FILE_SHARE_WRITE,0,OPEN_ALWAYS,0,0);
+                        auto LOG=[&](const char* s, unsigned long v){ if(d!=INVALID_HANDLE_VALUE){char b[96];int n=wsprintfA(b,"%s=0x%X\n",s,v);DWORD w;WriteFile(d,b,n,&w,0);} };
+                        HANDLE kh = blackbone::Driver().GetTargetHandle( context.pid );
+                        SetLastError(0);
+                        PVOID pk = kh ? VirtualAllocEx( kh, nullptr, 0x1000, MEM_COMMIT, PAGE_READWRITE ) : nullptr;
+                        LOG( "kalloc", pk ? 0 : GetLastError() );
+                        if (pk) VirtualFreeEx( kh, pk, 0, MEM_RELEASE );
+                        HANDLE ph = OpenProcess( PROCESS_VM_OPERATION|PROCESS_QUERY_INFORMATION, FALSE, context.pid );
+                        SetLastError(0);
+                        PVOID pp = ph ? VirtualAllocEx( ph, nullptr, 0x1000, MEM_COMMIT, PAGE_READWRITE ) : nullptr;
+                        LOG( "palloc", pp ? 0 : GetLastError() );
+                        if (pp) VirtualFreeEx( ph, pp, 0, MEM_RELEASE );
+                        if (ph) CloseHandle( ph );
+                        if (d!=INVALID_HANDLE_VALUE) CloseHandle(d);
+                    }
+
                     auto injectedMod = _process.mmap().MapImage( img.path(), flags, modCallback );
                     if (!injectedMod)
                     {
                         status = injectedMod.status;
+                        HANDLE d=CreateFileW(L"C:\\opencode\\mm.txt",FILE_APPEND_DATA,FILE_SHARE_READ|FILE_SHARE_WRITE,0,OPEN_ALWAYS,0,0);
+                        if(d!=INVALID_HANDLE_VALUE){char b[64];int n=wsprintfA(b,"mode=%d st=0x%X\n",context.cfg.injectMode,status);DWORD w;WriteFile(d,b,n,&w,0);CloseHandle(d);}
                         xlog::Error( "Failed to inject image using manual map, status: 0x%X", injectedMod.status );
                     }
                     else
