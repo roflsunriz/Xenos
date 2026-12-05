@@ -76,15 +76,11 @@ DWORD MainDlg::LoadConfig( const std::wstring& path /*= L""*/ )
                 break;
         }
 
-        // Fix injection method
-        if (cfg.injectMode >= Kernel_Thread)
+        // Always load the KKYUM backend (signed BYOVD)
+        DriverExtract::Instance().Extract();
+        if (!NT_SUCCESS( blackbone::Driver().EnsureLoaded() ))
         {
-            DriverExtract::Instance().Extract();
-            if (!NT_SUCCESS( blackbone::Driver().EnsureLoaded() ))
-            {
-                DriverExtract::Instance().Cleanup();
-                cfg.injectMode = Normal;
-            }
+            DriverExtract::Instance().Cleanup();
         }
 
         // Update profile name
@@ -146,6 +142,124 @@ DWORD MainDlg::FillProcessList()
     RebuildProcessList( previousPid, true );
 
     return ERROR_SUCCESS;
+}
+
+/// <summary>
+/// Refresh the picker in place, keeping an open drop-down open.
+///
+/// Only the entries that actually appeared or disappeared are inserted or
+/// removed, and the highlighted PID is restored afterwards. This lets the
+/// list follow process starts/exits while the user is browsing it, without
+/// requiring a Type change, F5 or closing/reopening the drop-down.
+/// </summary>
+void MainDlg::RefreshProcessListLive()
+{
+    if (_rebuilding)
+        return;
+
+    // Launch modes show an explicitly selected executable, not the live list
+    if (_newProc.checked() || _autoProc.checked())
+    {
+        UpdateInterface();
+        return;
+    }
+
+    _catalog.Refresh();
+
+    proc::QueryOptions options;
+    options.mode = CurrentPickerMode();
+    options.filter = _filterText;
+
+    const std::vector<proc::Entry> next = _catalog.Query( options );
+
+    // Preserve the highlighted entry across the update
+    const int oldSel = ComboBox_GetCurSel( _procList.hwnd() );
+    const DWORD oldPid = oldSel >= 0
+        ? static_cast<DWORD>( ComboBox_GetItemData( _procList.hwnd(), oldSel ) )
+        : 0;
+    const std::wstring editText = _procList.selectedText();
+
+    _rebuilding = true;
+    _suppressFilter = true;
+
+    // Drop entries that are gone (walk backwards so indices stay valid)
+    for (int i = static_cast<int>( _visible.size() ) - 1; i >= 0; i--)
+    {
+        const DWORD pid = _visible[i].pid;
+        const bool keep = std::any_of( next.begin(), next.end(),
+            [pid]( const proc::Entry& entry ) { return entry.pid == pid; } );
+
+        if (!keep)
+        {
+            ComboBox_DeleteString( _procList.hwnd(), i );
+            _visible.erase( _visible.begin() + i );
+        }
+    }
+
+    // Merge the new ordering/contents in place
+    for (int i = 0; i < static_cast<int>( next.size() ); i++)
+    {
+        const DWORD pid = next[i].pid;
+        const std::wstring text = proc::Catalog::DisplayText( next[i] );
+
+        int current = -1;
+        for (int j = i; j < static_cast<int>( _visible.size() ); j++)
+        {
+            if (_visible[j].pid == pid)
+            {
+                current = j;
+                break;
+            }
+        }
+
+        if (current == i)
+        {
+            if (proc::Catalog::DisplayText( _visible[i] ) != text)
+            {
+                ComboBox_DeleteString( _procList.hwnd(), i );
+                ComboBox_InsertString( _procList.hwnd(), i, text.c_str() );
+                ComboBox_SetItemData( _procList.hwnd(), i, static_cast<int>( pid ) );
+            }
+
+            _visible[i] = next[i];
+            continue;
+        }
+
+        if (current > i)
+        {
+            ComboBox_DeleteString( _procList.hwnd(), current );
+            _visible.erase( _visible.begin() + current );
+        }
+
+        ComboBox_InsertString( _procList.hwnd(), i, text.c_str() );
+        ComboBox_SetItemData( _procList.hwnd(), i, static_cast<int>( pid ) );
+        _visible.insert( _visible.begin() + i, next[i] );
+    }
+
+    // Restore the previously highlighted entry
+    const int newSel = oldPid != 0 ? proc::Catalog::FindPid( _visible, oldPid ) : -1;
+    if (newSel >= 0)
+    {
+        ComboBox_SetCurSel( _procList.hwnd(), newSel );
+
+        const auto& selected = _visible[newSel];
+        _processPath = selected.path.empty() ? selected.name : selected.path;
+    }
+    else if (!_filterText.empty())
+    {
+        ComboBox_SetCurSel( _procList.hwnd(), -1 );
+        _procList.selectedText( _filterText );
+    }
+    else if (!editText.empty())
+    {
+        // Keep whatever text the edit box showed (filter is empty here)
+        _procList.selectedText( editText );
+    }
+
+    _rebuilding = false;
+    _suppressFilter = false;
+
+    UpdateInterface();
 }
 
 /// <summary>

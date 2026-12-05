@@ -276,6 +276,8 @@ IDR_DRV81               DRIVER                  "..\\ext\\BlackBone\\src\\BlackB
 
 IDR_DRV10               DRIVER                  "..\\ext\\BlackBone\\src\\BlackBoneDrv\\bin\\x64\\Win10Release\\BlackBoneDrv10.sys"
 
+IDR_KKYUM               DRIVER                  "..\\ext\\blackbone\\drivers\\KKYUM.sys"
+
 #endif    // Neutral (Default) resources
 /////////////////////////////////////////////////////////////////////////////
 

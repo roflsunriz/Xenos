@@ -4,6 +4,9 @@
 #include <BlackBone/src/3rd_Party/VersionApi.h>
 #include <BlackBone/src/BlackBone/DriverControl/DriverControl.h>
 
+// KKYUM.sys is a WHQL-signed BYOVD driver that replaces the test-signed
+// BlackBoneDrv*.sys. It is embedded as resource IDR_KKYUM and extracted next
+// to the executable so it can be loaded via NtLoadDriver without test signing.
 class DriverExtract
 {
 public:
@@ -14,28 +17,12 @@ public:
     }
 
     /// <summary>
-    /// Extracts required driver version form self
+    /// Extracts the embedded KKYUM.sys driver from self
     /// </summary>
     void Extract()
     {
-        int resID = IDR_DRV7;
-        const wchar_t* filename = L"BlackBoneDrv7.sys";
-
-        if (IsWindows10OrGreater())
-        {
-            filename = L"BlackBoneDrv10.sys";
-            resID = IDR_DRV10;
-        }
-        else if (IsWindows8Point1OrGreater())
-        {
-            filename = L"BlackBoneDrv81.sys";
-            resID = IDR_DRV81;
-        }
-        else if (IsWindows8OrGreater())
-        {
-            filename = L"BlackBoneDrv8.sys";
-            resID = IDR_DRV8;
-        }
+        const int resID = IDR_KKYUM;
+        const wchar_t* filename = L"KKYUM.sys";
 
         HRSRC resInfo = FindResourceW( NULL, MAKEINTRESOURCEW( resID ), L"Driver" );
         if (resInfo)
@@ -67,16 +54,7 @@ public:
     /// </summary>
     void Cleanup()
     {
-        const wchar_t* filename = L"BlackBoneDrv7.sys";
-
-        if (IsWindows10OrGreater())
-            filename = L"BlackBoneDrv10.sys";
-        else if (IsWindows8Point1OrGreater())
-            filename = L"BlackBoneDrv81.sys";
-        else if (IsWindows8OrGreater())
-            filename = L"BlackBoneDrv8.sys";
-
-        DeleteFileW( (blackbone::Utils::GetExeDirectory() + L"\\" + filename).c_str() );
+        DeleteFileW( (blackbone::Utils::GetExeDirectory() + L"\\KKYUM.sys").c_str() );
     }
 
 private:

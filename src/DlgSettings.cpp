@@ -107,8 +107,9 @@ INT_PTR DlgSettings::OnSelChange( HWND hDlg, UINT message, WPARAM wParam, LPARAM
 /// <returns>Error code</returns>
 DWORD DlgSettings::HandleDriver( uint32_t type )
 {
-    if (type < Kernel_Thread)
-        return STATUS_SUCCESS;
+    // Always load the KKYUM backend (signed BYOVD) so that driver-backed
+    // memory access is available for every injection mode.
+    (void)type;
 
     DriverExtract::Instance().Extract();
     auto status = blackbone::Driver().EnsureLoaded();
@@ -116,7 +117,7 @@ DWORD DlgSettings::HandleDriver( uint32_t type )
     // Try to enable test signing
     if (!NT_SUCCESS( status ))
     {
-        auto text = L"Failed to load BlackBone driver:\n\n" + blackbone::Utils::GetErrorDescription( status );
+        auto text = L"Failed to load KKYUM driver:\n\n" + blackbone::Utils::GetErrorDescription( status );
         Message::ShowError( _hwnd, text );
 
         // Detect test signing

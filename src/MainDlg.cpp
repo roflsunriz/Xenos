@@ -339,11 +339,11 @@ INT_PTR MainDlg::OnProcessesChanged( HWND hDlg, UINT message, WPARAM wParam, LPA
     if (_newProc.checked() || _autoProc.checked())
         return TRUE;
 
-    // Rebuilding while the dropdown is open would close it. Defer until the
-    // user closes the list, then refresh once.
+    // While the drop-down is open, update it in place instead of resetting it:
+    // resetting would collapse the list and lose the highlighted entry.
     if (ComboBox_GetDroppedState( _procList.hwnd() ))
     {
-        _pendingRefresh = true;
+        RefreshProcessListLive();
         return TRUE;
     }
 
@@ -353,9 +353,6 @@ INT_PTR MainDlg::OnProcessesChanged( HWND hDlg, UINT message, WPARAM wParam, LPA
 
 INT_PTR MainDlg::OnDropdownClose( HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam )
 {
-    if (LOWORD( wParam ) == IDC_COMBO_PROC && _pendingRefresh.exchange( false ))
-        FillProcessList();
-
     return TRUE;
 }
 
@@ -363,6 +360,7 @@ void MainDlg::WatchProcesses()
 {
     std::vector<DWORD> previous = SnapshotPids();
     bool first = true;
+    int idleTicks = 0;
 
     for (;;)
     {
@@ -377,14 +375,30 @@ void MainDlg::WatchProcesses()
             continue;
         }
 
-        if (current == previous)
-            continue;
-
-        previous = std::move( current );
-
         HWND hwnd = _watcherHwnd.load();
-        if (hwnd && IsWindow( hwnd ))
-            PostMessageW( hwnd, WM_APP_PROCESSES_CHANGED, 0, 0 );
+        const bool visible = hwnd && IsWindow( hwnd ) && IsWindowVisible( hwnd ) && !IsIconic( hwnd );
+
+        if (current != previous)
+        {
+            previous = std::move( current );
+            idleTicks = 0;
+
+            if (visible)
+                PostMessageW( hwnd, WM_APP_PROCESSES_CHANGED, 0, 0 );
+
+            continue;
+        }
+
+        // Even without a process set change, refresh periodically so engine
+        // fingerprints are re-evaluated once a newly started game has loaded
+        // its modules (negative results are only cached briefly).
+        if (++idleTicks >= 5)
+        {
+            idleTicks = 0;
+
+            if (visible)
+                PostMessageW( hwnd, WM_APP_PROCESSES_CHANGED, 0, 0 );
+        }
     }
 }
 

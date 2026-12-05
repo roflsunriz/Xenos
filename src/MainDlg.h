@@ -84,6 +84,13 @@ private:
     void RebuildProcessList( DWORD keepPid, bool allowRestore );
 
     /// <summary>
+    /// Refresh the picker without resetting it. Only inserts/removes the items
+    /// that actually changed, so an open drop-down stays open and keeps the
+    /// highlighted entry while processes start or exit.
+    /// </summary>
+    void RefreshProcessListLive();
+
+    /// <summary>
     /// PID of the current combo selection (0 if none)
     /// </summary>
     DWORD SelectedPid() const;
@@ -234,7 +241,6 @@ private:
     std::thread       _watcher;
     HANDLE            _watcherStop = NULL;
     std::atomic<HWND> _watcherHwnd{ nullptr };
-    std::atomic<bool> _pendingRefresh{ false };
 
     //
     // Interface controls

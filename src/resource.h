@@ -19,6 +19,7 @@
 #define IDR_DRIVER1                     150
 #define IDR_DRV10                       150
 #define IDD_INJECTIONS                  151
+#define IDR_KKYUM                       152
 #define IDC_EDIT_MAIN                   1000
 #define IDC_EXECUTE                     1001
 #define IDC_COMBO_PROC                  1002

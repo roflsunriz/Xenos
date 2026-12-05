@@ -62,14 +62,16 @@ namespace
 
 void Catalog::Refresh()
 {
+    // Reuse entries for PIDs that are still running so periodic refreshes do
+    // not have to query every process image again (only new PIDs are opened).
+    std::vector<Entry> previous;
+    previous.swap( _all );
+
     std::vector<Entry> list;
 
     HANDLE snapshot = CreateToolhelp32Snapshot( TH32CS_SNAPPROCESS, 0 );
     if (snapshot == INVALID_HANDLE_VALUE)
-    {
-        _all.clear();
         return;
-    }
 
     PROCESSENTRY32W entry = { 0 };
     entry.dwSize = sizeof( entry );
@@ -80,6 +82,19 @@ void Catalog::Refresh()
         {
             if (entry.th32ProcessID <= 4 || entry.th32ProcessID == GetCurrentProcessId())
                 continue;
+
+            const auto same = std::find_if( previous.begin(), previous.end(),
+                [&entry]( const Entry& item )
+                {
+                    return item.pid == entry.th32ProcessID &&
+                           item.name == entry.szExeFile;
+                } );
+
+            if (same != previous.end())
+            {
+                list.emplace_back( *same );
+                continue;
+            }
 
             Entry item;
             item.pid  = entry.th32ProcessID;
