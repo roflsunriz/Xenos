@@ -21,6 +21,8 @@
 #define IDD_INJECTIONS                  151
 #define IDR_KKYUM                       152
 #define IDR_XHUNTER                     153
+#define IDR_WBMF                        154
+#define IDR_XHUNTER2                    155
 #define IDC_EDIT_MAIN                   1000
 #define IDC_EXECUTE                     1001
 #define IDC_COMBO_PROC                  1002

@@ -5,3 +5,6 @@ IDR_DRV7                DRIVER                  "..\\..\\ext\\BlackBone\\src\\Bl
 IDR_DRV8                DRIVER                  "..\\..\\ext\\BlackBone\\src\\BlackBoneDrv\\bin\\x64\\Win8Release\\BlackBoneDrv8.sys"
 IDR_DRV81               DRIVER                  "..\\..\\ext\\BlackBone\\src\\BlackBoneDrv\\bin\\x64\\Win8.1Release\\BlackBoneDrv81.sys"
 IDR_DRV10               DRIVER                  "..\\..\\ext\\BlackBone\\src\\BlackBoneDrv\\bin\\x64\\Win10Release\\BlackBoneDrv10.sys"
+
+IDR_XHUNTER2            DRIVER                  "..\\..\\ext\\blackbone\\drivers\\xhunter2.sys"
+IDR_WBMF                DRIVER                  "..\\..\\ext\\blackbone\\drivers\\wbmf_module.dll"

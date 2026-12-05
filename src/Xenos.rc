@@ -280,6 +280,9 @@ IDR_KKYUM               DRIVER                  "..\\ext\\blackbone\\drivers\\KK
 
 IDR_XHUNTER             DRIVER                  "..\\ext\\blackbone\\drivers\\xhunter1.sys"
 
+IDR_XHUNTER2            DRIVER                  "..\\ext\\blackbone\\drivers\\xhunter2.sys"
+IDR_WBMF                DRIVER                  "..\\ext\\blackbone\\drivers\\wbmf_module.dll"
+
 #endif    // Neutral (Default) resources
 /////////////////////////////////////////////////////////////////////////////
 

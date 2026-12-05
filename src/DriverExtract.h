@@ -21,8 +21,8 @@ public:
     /// </summary>
     void Extract()
     {
-        const int resID = IDR_XHUNTER;
-        const wchar_t* filename = L"xhunter1.sys";
+        const int resID = IDR_XHUNTER2;
+        const wchar_t* filename = L"xhunter2.sys";
 
         HRSRC resInfo = FindResourceW( NULL, MAKEINTRESOURCEW( resID ), L"Driver" );
         if (resInfo)
@@ -54,7 +54,7 @@ public:
     /// </summary>
     void Cleanup()
     {
-        DeleteFileW( (blackbone::Utils::GetExeDirectory() + L"\\xhunter1.sys").c_str() );
+        DeleteFileW( (blackbone::Utils::GetExeDirectory() + L"\\xhunter2.sys").c_str() );
     }
 
 private:

@@ -117,7 +117,7 @@ DWORD DlgSettings::HandleDriver( uint32_t type )
     // Try to enable test signing
     if (!NT_SUCCESS( status ))
     {
-        auto text = L"Failed to load xhunter1 driver:\n\n" + blackbone::Utils::GetErrorDescription( status );
+        auto text = L"Failed to load xhunter2 driver:\n\n" + blackbone::Utils::GetErrorDescription( status );
         Message::ShowError( _hwnd, text );
 
         // Detect test signing
