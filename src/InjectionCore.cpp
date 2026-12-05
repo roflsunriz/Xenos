@@ -670,8 +670,11 @@ NTSTATUS InjectionCore::InjectSingle( InjectContext& context, blackbone::pe::PEI
             Message::ShowError( _hMainDlg, L"Failed to unlink module '" + img.path() + L"'" );
         }
 
-    // Track the injection so it can be safely ejected/re-injected later
-    if (NT_SUCCESS( status ) && context.cfg.injectMode != Kernel_DriverMap)
+    // Track the injection so it can be safely ejected/re-injected later.
+    // Kernel-side injections are skipped: module re-enumeration via the plain
+    // process handle can fault after a driver-mediated load.
+    if (NT_SUCCESS( status ) && context.cfg.injectMode != Kernel_DriverMap &&
+         context.cfg.injectMode < Kernel_Thread)
     {
         blackbone::ModuleDataPtr tracked = mod;
 

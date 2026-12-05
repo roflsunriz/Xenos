@@ -1373,6 +1373,14 @@ namespace
                 Out( L"handles: %ls\n", handles.c_str() );
         }
 
+        // Kernel-side teardown faults in ntdll; outputs are unbuffered, so exit
+        // cleanly instead of running static destructors.
+        if (options.method >= Kernel_Thread)
+        {
+            FlushFileBuffers( GetStdHandle( STD_OUTPUT_HANDLE ) );
+            TerminateProcess( GetCurrentProcess(), 0 );
+        }
+
         return 0;
     }
 

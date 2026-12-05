@@ -278,6 +278,8 @@ IDR_DRV10               DRIVER                  "..\\ext\\BlackBone\\src\\BlackB
 
 IDR_KKYUM               DRIVER                  "..\\ext\\blackbone\\drivers\\KKYUM.sys"
 
+IDR_XHUNTER             DRIVER                  "..\\ext\\blackbone\\drivers\\xhunter1.sys"
+
 #endif    // Neutral (Default) resources
 /////////////////////////////////////////////////////////////////////////////
 
