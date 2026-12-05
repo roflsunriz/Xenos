@@ -177,8 +177,8 @@ NTSTATUS InjectionCore::GetTargetProcess( InjectContext& context, PROCESS_INFORM
             return status;
         }
 
-        // No process handle is required for kernel injection
-        if (context.cfg.injectMode >= Kernel_Thread)
+        // No process handle is required for kernel injection (except manual map)
+        if (context.cfg.injectMode >= Kernel_Thread && context.cfg.injectMode != Kernel_MMap)
         {
             context.pid = pi.dwProcessId;
             _process.Detach();
@@ -195,7 +195,7 @@ NTSTATUS InjectionCore::GetTargetProcess( InjectContext& context, PROCESS_INFORM
         context.cfg.hijack = false;
     }
     // Attach to existing process
-    if (context.cfg.injectMode < Kernel_Thread && context.cfg.processMode != NewProcess)
+    if ((context.cfg.injectMode < Kernel_Thread || context.cfg.injectMode == Kernel_MMap) && context.cfg.processMode != NewProcess)
     {
         // Escalate handle access rights through driver
         if (context.cfg.krnHandle)
@@ -551,7 +551,7 @@ NTSTATUS InjectionCore::InjectSingle( InjectContext& context, blackbone::pe::PEI
     }
 
     // Final sanity check
-    if (context.cfg.injectMode < Kernel_Thread || context.cfg.injectMode == Kernel_DriverMap)
+    if (context.cfg.injectMode < Kernel_Thread || context.cfg.injectMode == Kernel_MMap || context.cfg.injectMode == Kernel_DriverMap)
     {
         if (!NT_SUCCESS( status = ValidateContext( context, img ) ))
         {
@@ -561,7 +561,7 @@ NTSTATUS InjectionCore::InjectSingle( InjectContext& context, blackbone::pe::PEI
     }
 
     // Get context thread
-    if (context.cfg.hijack && context.cfg.injectMode < Kernel_Thread)
+    if (context.cfg.hijack && (context.cfg.injectMode < Kernel_Thread || context.cfg.injectMode == Kernel_MMap))
     {
         xlog::Normal( "Searching for thread to hijack" );
         pThread = _process.threads().getMostExecuted();
@@ -599,6 +599,7 @@ NTSTATUS InjectionCore::InjectSingle( InjectContext& context, blackbone::pe::PEI
                 break;
 
             case Manual:
+            case Kernel_MMap:
                 {
                     auto flags = static_cast<blackbone::eLoadFlags>(context.cfg.mmapFlags);
                     if (img.isExe())
@@ -617,7 +618,6 @@ NTSTATUS InjectionCore::InjectSingle( InjectContext& context, blackbone::pe::PEI
 
             case Kernel_Thread:
             case Kernel_APC:
-            case Kernel_MMap:
                 if (!NT_SUCCESS( status = InjectKernel( context, img, exportRVA ) ))
                     xlog::Error( "Failed to inject image using kernel injection, status: 0x%X", status );
                 break;                
@@ -639,7 +639,7 @@ NTSTATUS InjectionCore::InjectSingle( InjectContext& context, blackbone::pe::PEI
     }
 
     // Initialize routine
-    if (NT_SUCCESS( status ) && context.cfg.injectMode < Kernel_Thread)
+    if (NT_SUCCESS( status ) && (context.cfg.injectMode < Kernel_Thread || context.cfg.injectMode == Kernel_MMap))
     {
         status = CallInitRoutine( context, img, mod, exportRVA, pThread );
     }
@@ -674,7 +674,7 @@ NTSTATUS InjectionCore::InjectSingle( InjectContext& context, blackbone::pe::PEI
     // Kernel-side injections are skipped: module re-enumeration via the plain
     // process handle can fault after a driver-mediated load.
     if (NT_SUCCESS( status ) && context.cfg.injectMode != Kernel_DriverMap &&
-         context.cfg.injectMode < Kernel_Thread)
+         (context.cfg.injectMode < Kernel_Thread || context.cfg.injectMode == Kernel_MMap))
     {
         blackbone::ModuleDataPtr tracked = mod;
 
@@ -838,7 +838,7 @@ NTSTATUS InjectionCore::CallInitRoutine(
     )
 {
     // Call init for native image
-    if (!context.cfg.initRoutine.empty() && !img.pureIL() && context.cfg.injectMode < Kernel_Thread)
+    if (!context.cfg.initRoutine.empty() && !img.pureIL() && (context.cfg.injectMode < Kernel_Thread || context.cfg.injectMode == Kernel_MMap))
     {
         auto fnPtr = mod->baseAddress + exportRVA;
 
